@@ -67,6 +67,21 @@ test('follow-up: on the 1st–5th it adds the courses that ended in last month\'
   assert.deepEqual(kept('2026-10-30', days), buildMeropenemForm({ date: '2026-10-30', ...A, ...scenario(days) }).patients.map((row) => `${row.name}:${row.status.kind}`))
 })
 
+test('transfer: the course keeps its D-number on the new ward, across up to TRANSFER_DAYS off any chart', () => {
+  const iso = (n) => `2026-11-${String(n).padStart(2, '0')}`
+  const tenOnA = (row) => [...Array(10)].map((_, i) => [iso(i + 1), A, [row]])
+  const onB = (date, chartDays) => form(date, B, chartDays).map((row) => row.days)
+  // Charted on B the next day: D11.
+  assert.deepEqual(onB(iso(12), [...tenOnA(ali()), [iso(11), B, [ali()]], [iso(12), B, [ali()]]]), [{ [iso(11)]: 11, [iso(12)]: 12 }])
+  // A charts on two days without him, B from the 13th: D13, and A's form does not show him on the 11th–12th.
+  const gap = [...tenOnA(ali()), [iso(11), A, []], [iso(12), A, []], [iso(13), B, [ali()]]]
+  assert.deepEqual(onB(iso(13), gap), [{ [iso(13)]: 13 }])
+  assert.deepEqual(Object.keys(form(iso(13), A, gap)[0].days).filter((day) => day > iso(10)), [])
+  // Still a new course: stopped on A (charted without it) before the move, or gone longer than TRANSFER_DAYS.
+  assert.deepEqual(onB(iso(13), [...tenOnA(ali()), [iso(11), A, [ali(0)]], [iso(12), A, [ali(0)]], [iso(13), B, [ali()]]]), [{ [iso(13)]: 1 }])
+  assert.deepEqual(onB(iso(15), [...tenOnA(ali()), ...[11, 12, 13, 14].map((n) => [iso(n), A, []]), [iso(15), B, [ali()]]]), [{ [iso(15)]: 1 }])
+})
+
 test('meropenem: consecutive days count D1…D3 and the patient is active', () => {
   const [row] = form('2026-09-23', A, [['2026-09-21', A, [ali()]], ['2026-09-22', A, [ali()]], ['2026-09-23', A, [ali()]]])
   assert.deepEqual(row, { name: 'علي', patientId: '123', dose: '1g × 3', days: { '2026-09-21': 1, '2026-09-22': 2, '2026-09-23': 3 }, missed: [], status: { kind: 'active' } })
