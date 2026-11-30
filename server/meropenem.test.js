@@ -80,6 +80,16 @@ test('transfer: the course keeps its D-number on the new ward, across up to TRAN
   // Still a new course: stopped on A (charted without it) before the move, or gone longer than TRANSFER_DAYS.
   assert.deepEqual(onB(iso(13), [...tenOnA(ali()), [iso(11), A, [ali(0)]], [iso(12), A, [ali(0)]], [iso(13), B, [ali()]]]), [{ [iso(13)]: 1 }])
   assert.deepEqual(onB(iso(15), [...tenOnA(ali()), ...[11, 12, 13, 14].map((n) => [iso(n), A, []]), [iso(15), B, [ali()]]]), [{ [iso(15)]: 1 }])
+  // A readmission the rule joined: D1 typed on B's first day starts a new course there; A keeps D1–D10.
+  const back = [...tenOnA(ali()), [iso(11), A, []], [iso(12), B, [ali()]], [iso(13), B, [ali()]]]
+  const typed = (where) => buildMeropenemForm({ date: iso(13), ...where, ...scenario(back), overrides: [{ patientKey: 'id:123', date: iso(12), n: 1 }] }).patients[0].days
+  assert.deepEqual(typed(B), { [iso(12)]: 1, [iso(13)]: 2 })
+  assert.deepEqual(Object.values(typed(A)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  // Two typed days (A's first day D4, B's D1) give the same result in either order.
+  const both = (overrides) => [A, B].map((where) => Object.values(buildMeropenemForm({ date: iso(13), ...where, ...scenario(back), overrides }).patients[0].days))
+  const onA = { patientKey: 'id:123', date: iso(1), n: 4 }, onB1 = { patientKey: 'id:123', date: iso(12), n: 1 }
+  assert.deepEqual(both([onA, onB1]), [[4, 5, 6, 7, 8, 9, 10, 11, 12, 13], [1, 2]])
+  assert.deepEqual(both([onB1, onA]), both([onA, onB1]))
 })
 
 test('meropenem: consecutive days count D1…D3 and the patient is active', () => {
