@@ -9,6 +9,10 @@ import { isoDate } from '../helpers.js'
 // The API adds last month's ended courses on the 1st–5th (buildMeropenemFollowUp, server/meropenem.js).
 const dayMonth = (iso) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`
 const ENDED_KEEP_DAYS = 5 // as ENDED_KEEP_DAYS in server/meropenem.js
+// A course's first day on this form: the day before it does not hold the number before it (the month's first shown
+// day, or a new course after a stop). Typing a number there renumbers that course only.
+const dayBefore = (iso) => isoDate(new Date(`${iso}T12:00:00`).getTime() - 86400000)
+const startsCourse = (patient, iso) => patient.days[dayBefore(iso)] !== patient.days[iso] - 1
 const lastDay = (patient) => Object.keys(patient.days).sort().pop() || ''
 const statusText = (status) => ({
   active: 'مستمر',
@@ -41,9 +45,9 @@ export default function MeropenemScreen({ header, footer, wardLabel, today, onBa
           {dates.map((iso) => {
             const n = patient.days[iso]
             const missed = patient.missed.includes(iso)
-            const editable = n && onEditDay && iso === Object.keys(patient.days).filter((day) => day >= firstOfMonth).sort()[0]
+            const editable = n && onEditDay && iso >= firstOfMonth && startsCourse(patient, iso)
             return <td key={iso} className={`meropenem-day${missed ? ' meropenem-day--missed' : ''}`} title={missed ? 'غير مسجّل في الجارت هذا اليوم — تحقّق منه' : undefined}>{editable
-              ? <label className="meropenem-day-edit" title="يمكن تعديل اليوم الأول — الأيام التالية تتبعه">D<input type="number" min="1" max="365" inputMode="numeric" defaultValue={n} key={`${iso}|${n}`} onBlur={(event) => { const next = Number(event.target.value); if (Number.isInteger(next) && next >= 1 && next <= 365 && next !== n) onEditDay(patient, iso, next); else event.target.value = n }} onKeyDown={(event) => { if (event.key === 'Enter') event.target.blur() }} /></label>
+              ? <label className="meropenem-day-edit" title="يمكن تعديل أول يوم في الكورس — الأيام التالية تتبعه">D<input type="number" min="1" max="365" inputMode="numeric" defaultValue={n} key={`${iso}|${n}`} onBlur={(event) => { const next = Number(event.target.value); if (Number.isInteger(next) && next >= 1 && next <= 365 && next !== n) onEditDay(patient, iso, next); else event.target.value = n }} onKeyDown={(event) => { if (event.key === 'Enter') event.target.blur() }} /></label>
               : n ? `D${n}${missed ? '؟' : ''}` : ''}</td>
           })}
         </tr>)}</tbody>
