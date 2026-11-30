@@ -130,7 +130,16 @@ export const buildMeropenemForm = ({ date, floor, ward, cells, presence, charted
       const anchor = days.get(override.date)
       if (!anchor) return
       const shift = override.n - anchor.n
-      days.forEach((entry) => { if (entry.start === anchor.start) entry.n += shift })
+      const course = [...days].filter(([, entry]) => entry.start === anchor.start)
+      // A number too low for the course's earlier days (D1 typed on the ward a readmitted patient came back to,
+      // which the transfer rule had joined to their last stay) starts a new course there: the earlier days keep theirs.
+      const split = course.some(([iso, entry]) => iso < override.date && entry.n + shift < 1)
+      const newStart = `${anchor.start}|${override.date}`
+      course.forEach(([iso, entry]) => {
+        if (split && iso < override.date) return
+        entry.n += shift
+        if (split) entry.start = newStart
+      })
     })
 
     const hereDoseDates = doseDates.filter((iso) => iso >= first && patient.doses.get(iso).some((dose) => dose.wardKey === here))
