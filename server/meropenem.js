@@ -15,6 +15,10 @@ export const MEROPENEM_SQL_PATTERN = '(meronem|meropenem)'
 // tenth of a core, so each day here costs time on every cold read.
 export const LOOKBACK_DAYS = 35
 
+// A move to another ward keeps the course going: up to this many days on no chart at all between the
+// last dose on the old ward and the first on the new one (the transfer itself) are not off-days.
+export const TRANSFER_DAYS = 3
+
 const DAY_MS = 86400000
 const toDay = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS)
 const toIso = (day) => new Date(day * DAY_MS).toISOString().slice(0, 10)
@@ -96,7 +100,9 @@ export const buildMeropenemForm = ({ date, floor, ward, cells, presence, charted
     // Course walk, calendar day by calendar day. A dose day counts. An off-day — on some chart
     // without Meronem, or absent while their ward charted — is held as pending; so is a day their
     // ward has no chart at all (Friday). At the next dose: at most one off-day in between is a
-    // charting slip, forgiven and flagged; two or more mean the course ended, so restart at D1.
+    // charting slip, forgiven and flagged; two or more mean the course ended, so restart at D1. Except a
+    // transfer: when the next dose is on another ward, the days in between on no chart (up to TRANSFER_DAYS)
+    // are not off-days, and they are left out of both wards' columns; the count still runs through them.
     const days = new Map() // iso -> { n, wardKey, missed }
     let start = null
     let currentWard = null
@@ -105,15 +111,18 @@ export const buildMeropenemForm = ({ date, floor, ward, cells, presence, charted
       const iso = toIso(day)
       const doses = patient.doses.get(iso)
       if (doses) {
-        const offDays = pending.filter((entry) => entry.off).length
+        const ward = (doses.find((dose) => dose.wardKey === here) || doses[0]).wardKey
+        const moved = currentWard !== null && ward !== currentWard && pending.filter((entry) => !entry.seen).length <= TRANSFER_DAYS
+        const counted = moved ? pending.filter((entry) => entry.seen) : pending
+        const offDays = counted.filter((entry) => entry.off).length
         if (start === null || (offDays > 1 && pending.length >= gapDays)) start = day
-        else pending.forEach((entry) => days.set(entry.iso, { n: entry.day - start + 1, start, wardKey: entry.wardKey, missed: entry.off }))
+        else counted.forEach((entry) => days.set(entry.iso, { n: entry.day - start + 1, start, wardKey: entry.wardKey, missed: entry.off }))
         pending = []
-        currentWard = (doses.find((dose) => dose.wardKey === here) || doses[0]).wardKey
+        currentWard = ward
         days.set(iso, { n: day - start + 1, start, wardKey: currentWard, missed: false })
       } else {
-        const off = patient.seen.has(iso) || isCharted(currentWard, iso)
-        pending.push({ iso, day, wardKey: currentWard, off })
+        const seen = patient.seen.has(iso)
+        pending.push({ iso, day, wardKey: currentWard, off: seen || isCharted(currentWard, iso), seen })
       }
     }
 
