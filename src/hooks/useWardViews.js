@@ -83,10 +83,10 @@ export function useCourseForms({ selected, selectedDate, isExpired, userId }) {
       .catch(() => { if (!cancelled) { setMeropenemError(true); setMeropenemLoading(false) } })
     return () => { cancelled = true }
   }, [selected, selectedDate, isExpired, meropenemNonce])
-  // Retype a course's first shown day on the follow-up forms; the days after it count on from it.
+  // Retype a course's first day on the follow-up form; the days after it count on from it. One queued write per day typed.
   const saveCourseDay = useCallback(async (patient, anchorDate, n) => {
     const body = { floor: selected.floor || '', ward: selected.ward, date: selectedDate, patientKey: patient.key, drugKey: patient.drugKey, anchorDate, n }
-    const queueKey = `course-day:${body.floor}|${body.ward}|${body.patientKey}|${body.drugKey}`
+    const queueKey = `course-day:${body.floor}|${body.ward}|${body.patientKey}|${body.drugKey}|${anchorDate}`
     try {
       const response = await fetch(`${apiUrl}/course-day`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) })
       if (!isExpired(response) && response.ok) forgetWrite(queueKey)
