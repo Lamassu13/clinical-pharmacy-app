@@ -154,6 +154,18 @@ export const buildMeropenemForm = ({ date, floor, ward, cells, presence, charted
   return { patients: rows.map(({ firstDay: _firstDay, ...rest }) => rest) }
 }
 
+// The follow-up form: this month's rows, plus — when the month began fewer than ENDED_KEEP_DAYS ago — the courses that
+// ended in last month's closing days, which the screen keeps folded for ENDED_KEEP_DAYS (src/screens/MeropenemScreen.jsx).
+export const ENDED_KEEP_DAYS = 5
+export const buildMeropenemFollowUp = (args) => {
+  const form = buildMeropenemForm(args)
+  const since = toIso(toDay(args.date) - ENDED_KEEP_DAYS)
+  if (since >= monthStart(args.date)) return form
+  const keys = new Set(form.patients.map((patient) => patient.key))
+  const ended = buildMeropenemForm({ ...args, since }).patients.filter((patient) => patient.status.kind !== 'active' && !keys.has(patient.key))
+  return { patients: [...form.patients, ...ended] }
+}
+
 // A patient's course day as of their latest shown day, 0 unless the course is still active.
 export const activeCourseDay = (patient) => {
   if (patient.status.kind !== 'active') return 0

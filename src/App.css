@@ -1328,6 +1328,8 @@ body[data-step-dir="prev"] .app-shell > section:not(.chart-page) { animation: st
 .meropenem-table td[rowspan] { vertical-align: top; }
 .meropenem-table td.meropenem-day--review { background: var(--warning-tint); }
 .meropenem-table td.meropenem-day--long { background: var(--danger-tint); color: var(--danger); }
+.meropenem-ended { display: block; margin-top: var(--space-4); }
+.meropenem-ended[open] > summary { margin-bottom: var(--space-2); }
 .order-print-head { display: none; }
 
 /* flexible dropdown cell — the chosen text wraps and shows in full;
@@ -2256,6 +2258,7 @@ fieldset.day-lock:disabled :is(input, select, textarea, button), .pill-room inpu
   .meropenem-table thead .meropenem-day { font-size: 7px; padding: 2px 0; }
   .meropenem-table .meropenem-day { min-width: 0; }
   .meropenem-day-edit input { border-bottom: 0; }
+  .meropenem-ended { display: none; }
   .meropenem-table th:nth-child(1) { width: 32mm; }
   .meropenem-table th:nth-child(2) { width: 16mm; }
   .meropenem-table th:nth-child(3) { width: 18mm; }

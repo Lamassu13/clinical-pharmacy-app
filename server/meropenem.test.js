@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import app from './index.js'
 import { pool } from './db.js'
 import { startServer, resetDatabase, createUser, ApiClient } from './test-helpers.js'
-import { buildMeropenemForm, doseText, MEROPENEM_SQL_PATTERN, windowStart } from './meropenem.js'
+import { buildMeropenemForm, buildMeropenemFollowUp, doseText, MEROPENEM_SQL_PATTERN, windowStart } from './meropenem.js'
 import { todayInBaghdad } from './push.js'
 import { loadCourseRows, loadOverridesFor, warmCourseRows } from './routes/chart.js'
 import { FLOOR_WARDS } from './validation.js'
@@ -53,6 +53,18 @@ test('doseText: the catalogue\'s "gm" means mg, and a quantity divisible by 3 re
   // A small number with gm is grams, like g: no vial here is under 10 mg.
   assert.equal(doseText('Tazocin 4.5gm Vial', 3), '4.5g × 3')
   assert.equal(doseText('Rocephin 1gm Vial', 2, 2), '1g × 2')
+})
+
+test('follow-up: on the 1st–5th it adds the courses that ended in last month\'s closing days, not older ones or this month\'s again', () => {
+  const kept = (date, chartDays) => buildMeropenemFollowUp({ date, ...A, ...scenario(chartDays) }).patients.map((row) => `${row.name}:${row.status.kind}`)
+  const omar = (qty = 3) => ({ name: 'عمر', id: '456', qty })
+  // Ali's course ends on 29 Oct, Omar's on 25 Oct; both still on the ward's chart after.
+  const days = [['2026-10-24', A, [ali(), omar()]], ['2026-10-25', A, [ali(), omar()]], ['2026-10-26', A, [ali(), omar(0)]], ['2026-10-27', A, [ali(), omar(0)]],
+    ['2026-10-28', A, [ali(), omar(0)]], ['2026-10-29', A, [ali(), omar(0)]], ['2026-10-30', A, [ali(0), omar(0)]], ['2026-11-01', A, [ali(0), omar(0)]]]
+  assert.deepEqual(kept('2026-11-02', days), ['علي:stopped'])
+  assert.deepEqual(kept('2026-11-05', days), []) // 29 Oct is more than 5 days back
+  // Mid-month: the month's rows only, as before.
+  assert.deepEqual(kept('2026-10-30', days), buildMeropenemForm({ date: '2026-10-30', ...A, ...scenario(days) }).patients.map((row) => `${row.name}:${row.status.kind}`))
 })
 
 test('meropenem: consecutive days count D1…D3 and the patient is active', () => {
