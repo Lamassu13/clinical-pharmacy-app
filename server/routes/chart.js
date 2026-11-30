@@ -8,7 +8,7 @@ import {
 } from '../validation.js'
 import { numberToArabicWords } from '../arabic-number.js'
 import { memoizeByKey } from '../cache.js'
-import { buildMeropenemForm, activeCourseDay, monthStart, windowStart, doseText, strengthMg, wardKeyOf, MEROPENEM_SQL_PATTERN } from '../meropenem.js'
+import { buildMeropenemForm, buildMeropenemFollowUp, activeCourseDay, monthStart, windowStart, doseText, strengthMg, wardKeyOf, MEROPENEM_SQL_PATTERN } from '../meropenem.js'
 import { antibioticOf } from '../ddd.js'
 import { DRUG_REQUESTS } from '../../shared/drug-requests.js'
 import { notifyLater, todayInBaghdad, MANAGER_ROLES } from '../push.js'
@@ -1076,7 +1076,7 @@ router.get('/meropenem', requireAuth, async (request, response) => {
   const location = readLocation(request.query, request.session.user)
   if (location.status) return response.status(location.status).json({ message: location.message })
   const rows = await loadCourseRows(location, { pattern: MEROPENEM_SQL_PATTERN })
-  const form = buildMeropenemForm({ ...rows, overrides: await loadOverrides('meropenem') })
+  const form = buildMeropenemFollowUp({ ...rows, overrides: await loadOverrides('meropenem') })
   response.json({ form: { patients: form.patients.map((patient) => ({ ...patient, drugKey: 'meropenem' })) } })
 })
 
