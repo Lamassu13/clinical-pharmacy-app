@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import app from './index.js'
 import { pool } from './db.js'
 import { startServer, resetDatabase, createUser, ApiClient } from './test-helpers.js'
-import { monthDates, startDates, totalMgOn, courseMg, formFor, stayRun, diagnosisTexts, samePatient, dedupeStarts, nextStartOf } from './ward-positions.js'
+import { monthDates, startDates, totalMgOn, courseMg, formFor, stayRun, diagnosisTexts, samePatient, dedupeStarts, nextStartOf, foldRetypedIds } from './ward-positions.js'
 import { inferDose } from '../shared/dose.js'
 import { cleanFields } from '../shared/drug-requests.js'
 
@@ -114,6 +114,26 @@ test('dedupeStarts / nextStartOf / diagnosisTexts', () => {
   assert.equal(nextStartOf(rows, rows[2]), null)
   assert.deepEqual(diagnosisTexts(['sepsis', 'others', 'mastoiditis'], 'brain abscess'), ['Acute mastoiditis', 'Sepsis (specify the origin of Infection)', 'Others: brain abscess'])
   assert.deepEqual(diagnosisTexts([], ''), [])
+})
+
+test('foldRetypedIds: a retyped رقم الطبلة within 3 days is the same course, and a form under either ID counts', () => {
+  const row = (patientId, startDate, extra = {}) => ({ key: `id:${patientId}`, floor: 5, ward: 'أ', name: 'علي  حسن', patientId, startDate, ...extra })
+  const folded = foldRetypedIds([row('100339', '2026-11-03'), row('100336', '2026-11-02'), row('100340', '2026-11-05')])
+  assert.deepEqual(folded.map((course) => [course.startDate, course.ids]), [['2026-11-02', ['100336', '100339', '100340']]]) // chained, oldest kept
+  const form = { name: 'علي حسن', patientId: '100339', wardKey: '5|أ', requestDate: '2026-11-03', fields: {}, ticks: [], note: '' }
+  assert.ok(formFor([form], folded[0], '2026-11-02'))
+  assert.equal(foldRetypedIds([row('1', '2026-11-02'), row('2', '2026-11-06')]).length, 2) // 4 days on: not folded
+  assert.equal(foldRetypedIds([row('1', '2026-11-02'), row('1', '2026-11-05')]).length, 2) // the same ID again: a real restart
+  assert.equal(foldRetypedIds([row('1', '2026-11-02'), row('2', '2026-11-03', { ward: 'ب' })]).length, 2) // another ward
+  assert.equal(foldRetypedIds([row('1', '2026-11-02'), row('2', '2026-11-03', { name: 'علي حسين' })]).length, 2) // another name
+  assert.equal(foldRetypedIds([row('', '2026-11-02'), row('2', '2026-11-03')]).length, 2) // no ID: the engine already joins those
+  assert.equal(foldRetypedIds([row('1', '2026-11-02', { name: '' }), row('2', '2026-11-03', { name: '' })]).length, 2) // no name: nothing to match on
+  // Retyped on day 2: the dose comes from the new ID's row (day 1 is often a part day).
+  assert.equal(foldRetypedIds([row('1', '2026-11-02', { totalMg: 2000 }), row('2', '2026-11-03', { totalMg: 3000 })])[0].totalMg, 3000)
+  // A real restart under the retyped ID closes the folded row's form window: one form, one course.
+  const restart = foldRetypedIds([row('100336', '2026-11-01'), row('100339', '2026-11-02'), row('100339', '2026-11-08')])
+  assert.equal(nextStartOf(restart, restart[0]), '2026-11-08')
+  assert.equal(formFor([{ ...form, requestDate: '2026-11-08' }], restart[0], '2026-11-01', nextStartOf(restart, restart[0])), null)
 })
 
 const seedDay = async ({ wardId, createdBy, date, patients, meronemRows, medicineId }) => {

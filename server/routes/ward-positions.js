@@ -5,7 +5,7 @@ import { memoizeByKey } from '../cache.js'
 import { isIsoDate } from '../validation.js'
 import { buildMeropenemForm, monthStart, windowStart, MEROPENEM_SQL_PATTERN } from '../meropenem.js'
 import { loadCourseRows } from './chart.js'
-import { monthDates, startDates, courseMg, stayRun, formFor, reportRow, sortRows, dedupeStarts, nextStartOf, seenDatesIndex, FORM_GRACE_DAYS } from '../ward-positions.js'
+import { monthDates, startDates, courseMg, stayRun, formFor, reportRow, sortRows, dedupeStarts, nextStartOf, seenDatesIndex, foldRetypedIds, FORM_GRACE_DAYS } from '../ward-positions.js'
 
 const router = express.Router()
 
@@ -57,7 +57,9 @@ router.get('/ward-positions', requireManager, async (request, response) => {
   if (toDay(to) - toDay(from) + 1 > MAX_POSITION_DAYS) return response.status(400).json({ message: `المدة القصوى ${MAX_POSITION_DAYS} يومًا` })
 
   const starts = dedupeStarts((await Promise.all(monthDates(from, to).map((date) => monthCache.get(date, date)))).flat())
-  const courses = starts.filter((course) => course.startDate >= from && course.startDate <= to)
+  // A retyped رقم الطبلة is the same course (foldRetypedIds); folded across the months read, so a course begun before `from` hides its retyped row too.
+  const folded = foldRetypedIds(starts)
+  const courses = folded.filter((course) => course.startDate >= from && course.startDate <= to)
 
   // Forms: saved on a start day or shortly after it.
   const forms = (await query(
@@ -66,7 +68,7 @@ router.get('/ward-positions', requireManager, async (request, response) => {
     [from, plusDays(to, FORM_GRACE_DAYS)],
   )).rows.map((row) => ({ name: row.patient_name, patientId: row.patient_id, wardKey: row.ward_key, requestDate: row.request_date, fields: row.fields, ticks: row.ticks, note: row.note }))
 
-  const patients = sortRows(courses.map((course) => reportRow(course, formFor(forms, course, course.startDate, nextStartOf(starts, course)))))
+  const patients = sortRows(courses.map((course) => reportRow(course, formFor(forms, course, course.startDate, nextStartOf(folded, course)))))
   response.json({ range: { from, to }, patients })
 })
 
