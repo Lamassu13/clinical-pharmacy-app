@@ -2678,6 +2678,9 @@ fieldset.day-lock:disabled :is(input, select, textarea, button), .pill-room inpu
 
 /* Reports: weekly trend picker and bars */
 .report-trend-pick { display: flex; gap: 0.5rem; align-items: center; margin-block: 0.5rem; }
+.report-drug-search { flex-wrap: wrap; }
+.report-drug-search label { display: flex; gap: 0.5rem; align-items: center; flex: 1 1 14rem; min-width: 0; }
+.report-drug-search input { flex: 1; min-width: 0; }
 .report-bar-cell { width: 40%; }
 .usage-subhead { margin: 28px 0 4px; font-size: var(--text-lg, 1.1rem); }
 .aware-bar { margin: 12px 0; }
@@ -3084,7 +3087,8 @@ fieldset.day-lock:disabled :is(input, select, textarea, button), .pill-room inpu
   .medicine-add-row input, .medicine-filter, .medicine-editor input, .templates-save-row input,
   .login-form input, .medicine-modal input, .medicine-modal select, .medicine-modal textarea,
   .announcement-compose textarea, .ward-note-today textarea,
-  .reports-controls input, .reports-controls select, .purge-dates input, .date-controls input { font-size: 16px; }
+  .reports-controls input, .reports-controls select, .purge-dates input, .date-controls input, .report-drug-search input { font-size: 16px; }
+  .report-drug-search input { min-height: 44px; }
   /* Finger-sized, as WCAG and the 44px floor elsewhere in the app. */
   .close-button { min-width: 44px; min-height: 44px; }
   .chart-medicine-notice .notice-dismiss { width: 44px; height: 44px; }

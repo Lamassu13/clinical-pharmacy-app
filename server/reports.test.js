@@ -345,3 +345,47 @@ test('GET /api/reports: a repeat of the same range is served from the 60 s cache
   clearReports()
   assert.equal((await admin.get(url)).body.summary.distinctPatients, 2)
 })
+
+test('GET /api/reports/drug-patients: one row per patient and medicine, ID-keyed, both charts, scope, substring match, validation', async () => {
+  const admin = await loginAs({ role: 'admin' })
+  await pool.query('INSERT INTO medicines (name) SELECT unnest($1::text[])', [['Meropenem 1g vial', 'Meropenem 500mg']])
+  const V1 = 'Meropenem 1g vial'
+  const V5 = 'Meropenem 500mg'
+  await saveChart(admin, 5, '2026-05-01', [{ name: 'علي', id: '111', meds: { [V1]: 2 } }, { name: 'عمر', meds: { 'Aspirin 100mg Tab': 4 } }])
+  // The same ID renamed and moved to floor 2 on the next day.
+  await saveChart(admin, 2, '2026-05-02', [{ name: 'علي حسن', id: '111', meds: { [V1]: 3, [V5]: 1 } }])
+  await saveChart(admin, 5, '2026-05-02', [{ name: 'سارة', meds: { [V5]: 1 } }])
+  assert.equal((await admin.put('/api/chart', {
+    floor: 5, ward: WARD, date: '2026-05-02', slot: 'extra', expectedVersion: 0,
+    patients: [{ rowNumber: 1, name: 'سارة', patientId: '' }], columns: [{ columnNumber: 1, medicineName: V5 }], quantities: [{ rowNumber: 1, columnNumber: 1, quantity: 2 }],
+  })).status, 200)
+
+  const url = (q, scope = 'all', range = 'from=2026-05-01&to=2026-05-05') => `/api/reports/drug-patients?q=${encodeURIComponent(q)}&scope=${scope}&${range}`
+  const { status, body } = await admin.get(url('MERO'))
+  assert.equal(status, 200)
+  assert.deepEqual(body.medicines, [V1, V5])
+  assert.equal(body.truncated, false)
+  assert.deepEqual(body.patients.map((row) => [row.medicine, row.patient, row.patientId, row.first, row.last, row.days, row.quantity]), [
+    [V1, 'علي حسن', '111', '2026-05-01', '2026-05-02', 2, 5],
+    [V5, 'سارة', '', '2026-05-02', '2026-05-02', 1, 3],
+    [V5, 'علي حسن', '111', '2026-05-02', '2026-05-02', 1, 1],
+  ])
+  assert.deepEqual(body.patients[0].wards, [{ floor: 2, ward: WARD }, { floor: 5, ward: WARD }])
+
+  const floor5 = (await admin.get(url('500mg', '5'))).body.patients
+  assert.deepEqual(floor5.map((row) => row.patient), ['سارة'])
+  assert.deepEqual((await admin.get(url('aspirin'))).body.patients.map((row) => [row.patient, row.quantity]), [['عمر', 4]])
+  assert.deepEqual((await admin.get(url('mero', 'all', 'from=2026-05-02&to=2026-05-05'))).body.patients.map((row) => [row.medicine, row.quantity]).sort(), [[V1, 3], [V5, 1], [V5, 3]])
+
+  // A name charted without its ID on day 1, the ID added on day 2: one patient, not two.
+  await saveChart(admin, 5, '2026-05-03', [{ name: 'حسين', meds: { Heparin: 1 } }])
+  await saveChart(admin, 5, '2026-05-05', [{ name: 'حسين', id: '222', meds: { Heparin: 2 } }])
+  assert.deepEqual((await admin.get(url('heparin'))).body.patients.map((row) => [row.patient, row.patientId, row.days, row.quantity]), [['حسين', '222', 2, 3]])
+
+  assert.equal((await admin.get(url('m'))).status, 400, 'fewer than 2 characters')
+  assert.equal((await admin.get(url('%%'))).body.patients.length, 0, 'wildcards are escaped, not matched')
+  assert.equal((await admin.get(url('mero', 'all', 'from=2026-01-01&to=2026-06-01'))).status, 400, 'range over the cap')
+  assert.equal((await admin.get(url('mero', '7'))).status, 400, 'unknown scope')
+  const user = await loginAs({ role: 'user', floor: 5 })
+  assert.equal((await user.get(url('mero'))).status, 403)
+})
