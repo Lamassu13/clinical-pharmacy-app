@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import hospitalLogo from '../assets/hospital-logo.png'
 import { Glyph } from '../components/ToolbarIcons.jsx'
 import { apiUrl, floors, specialWards } from '../constants.js'
@@ -24,29 +24,32 @@ const scopeLabel = (scope) => (scope === 'all' ? 'كل الطوابق والرد
 const Tick = () => <svg className="rp-tick" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 7.5 2.5 2.5L11 4" /></svg>
 const orDash = (value) => (value === null || value === undefined ? '—' : value)
 
-// The report's parts, in the order they appear. Ticking only some hides the rest on screen and on
-// the printout. It's display-only — the request is the same — so changing it after «عرض التقرير»
-// takes effect at once, with no new request. Each part also prints on its own (its «طباعة»).
+// The report's parts, in the order they appear, under the report's three headings. Only the parts the
+// manager ticks («التقارير المعروضة») appear, on screen and on the printout; the rest are not drawn at
+// all. It's display-only — the request is the same — so changing it after «عرض التقرير» takes effect at
+// once, with no new request. Each part also prints on its own (its «طباعة»).
+const GROUPS = ['السكان والإقامة', 'الاستهلاك', 'المضادات الحيوية']
 const SECTIONS = [
-  { key: 'figures', label: 'الأرقام الرئيسية' },
-  { key: 'longStays', label: 'الإقامة الطويلة' },
-  { key: 'stays', label: 'مدة البقاء' },
-  { key: 'readmissions', label: 'المرضى العائدون' },
-  { key: 'sameIds', label: 'أرقام الطبلة المكررة' },
-  { key: 'trend', label: 'اتجاه استهلاك دواء' },
-  { key: 'consumption', label: 'استهلاك الأدوية' },
-  { key: 'ddd', label: 'استهلاك المضادات (DDD)' },
-  { key: 'dot', label: 'أيام العلاج بالمضادات (DOT)' },
-  { key: 'longCourses', label: 'كورسات المضادات الطويلة' },
-  { key: 'longRuns', label: 'مضاد بكتيري أكثر من 14 يومًا' },
-  { key: 'multiple', label: 'أكثر من مضاد في اليوم' },
-  { key: 'courses', label: 'مدة كورسات المضادات' },
-  { key: 'restarts', label: 'إعادة المضاد نفسه' },
-  { key: 'antibioticFloors', label: 'المضادات حسب الطابق' },
-  { key: 'antibioticWards', label: 'المضادات حسب الردهة' },
-  { key: 'reserve', label: 'مضادات Reserve' },
-]
+  ['figures', 'الأرقام الرئيسية', 0], ['longStays', 'الإقامة الطويلة', 0], ['stays', 'مدة البقاء', 0],
+  ['readmissions', 'المرضى العائدون', 0], ['sameIds', 'أرقام الطبلة المكررة', 0],
+  ['trend', 'اتجاه استهلاك دواء', 1], ['consumption', 'استهلاك الأدوية', 1],
+  ['ddd', 'استهلاك المضادات (DDD)', 2], ['dot', 'أيام العلاج بالمضادات (DOT)', 2], ['longCourses', 'كورسات المضادات الطويلة', 2],
+  ['longRuns', 'مضاد بكتيري أكثر من 14 يومًا', 2], ['multiple', 'أكثر من مضاد في اليوم', 2], ['courses', 'مدة كورسات المضادات', 2],
+  ['restarts', 'إعادة المضاد نفسه', 2], ['antibioticFloors', 'المضادات حسب الطابق', 2], ['antibioticWards', 'المضادات حسب الردهة', 2],
+  ['reserve', 'مضادات Reserve', 2],
+].map(([key, label, group]) => ({ key, label, group: GROUPS[group] }))
 const allSections = SECTIONS.map((section) => section.key)
+// The ticked parts, remembered on this device (a per-viewer convenience: a private window or cleared
+// storage just starts again from the key figures).
+const SHOWN_KEY = 'reports.shownSections' // not `cpa-…`: src/storage.js moves those keys to IndexedDB and drops them from localStorage
+const loadShown = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHOWN_KEY))
+    const known = Array.isArray(saved) ? saved.filter((key) => allSections.includes(key)) : []
+    if (known.length) return known
+  } catch { /* storage blocked or garbled */ }
+  return ['figures']
+}
 const toggleIn = (setList) => (key) => setList((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]))
 
 // Change against the previous period of the same length, as words and a drawn arrow — never
@@ -66,20 +69,19 @@ function Delta({ now, before }) {
   )
 }
 
-// One part of the report: a row that opens on a tap (open = it is on screen and in the PDF), with
-// what it says at a glance beside the title and its own «طباعة» once open. Closed, only the head is
-// drawn; the PDF skips closed parts (.is-closed, src/reportPdf.js).
-const Chevron = () => <svg className="rp-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-function Section({ title, note, summary, flat, open, onToggle, children, printKey, onPrint, printing, disabled }) {
+// One part of the report, drawn only when ticked in «التقارير المعروضة» (an unticked part is not in the
+// page, so the PDF has nothing of it either): its title, what it says at a glance, and its own «طباعة».
+function Section({ title, note, summary, flat, shown, children, printKey, onPrint, printing, disabled }) {
+  if (!shown) return null
   return (
-    <section className={`report-section${open ? '' : ' is-closed'}${flat ? ' is-flat' : ''}`} data-section={printKey}>
+    <section className={`report-section${flat ? ' is-flat' : ''}`} data-section={printKey}>
       <div className="report-section-head">
-        <h2><button type="button" className="rp-toggle" aria-expanded={open} onClick={() => onToggle(printKey)}><Chevron />{title}</button></h2>
+        <h2>{title}</h2>
         {summary && <span className={summary.attention ? 'rp-summary is-attention' : 'rp-summary'}>{summary.text}</span>}
-        {open && onPrint && <button type="button" className="secondary-button compact report-print-one" disabled={disabled} onClick={() => onPrint(printKey)}><Glyph icon="print" />{printing === printKey ? 'جارٍ التحضير…' : 'طباعة'}</button>}
+        {onPrint && <button type="button" className="secondary-button compact report-print-one" disabled={disabled} onClick={() => onPrint(printKey)}><Glyph icon="print" />{printing === printKey ? 'جارٍ التحضير…' : 'طباعة'}</button>}
       </div>
-      {open && note && <p className="report-note">{note}</p>}
-      {open && children}
+      {note && <p className="report-note">{note}</p>}
+      {children}
     </section>
   )
 }
@@ -127,8 +129,9 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
   const [selected, setSelected] = useState(allKeys)
   const scope = selected.length === allKeys.length ? 'all' : allKeys.filter((key) => selected.includes(key)).join(',')
   const toggle = toggleIn(setSelected)
-  const [sections, setSections] = useState(['figures']) // the parts open on screen and in the PDF; the rest are closed rows
+  const [sections, setSections] = useState(loadShown) // «التقارير المعروضة»: the parts drawn on screen and in the PDF
   const toggleSection = toggleIn(setSections)
+  useEffect(() => { try { localStorage.setItem(SHOWN_KEY, JSON.stringify(sections)) } catch { /* not remembered, still works */ } }, [sections])
   // «طباعة»: the report as an A4 PDF drawn to canvas (../reportPdf.js), every ticked part, or one
   // part (`key`) from that section's own button.
   const articleRef = useRef(null)
@@ -207,7 +210,7 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
     <form className="rp-bar" onSubmit={load}>
       {folded ? (
         <div className="rp-folded">
-          <p>{scopeLabel(report.scope)} · {formatDate(report.range.from)} – {formatDate(report.range.to)}</p>
+          <p>{scopeLabel(report.scope)} · {formatDate(report.range.from)} – {formatDate(report.range.to)} · {sections.length} من {allSections.length} تقارير</p>
           <button type="button" className="text-button" onClick={() => setEditing(true)}>تعديل</button>
           <div className="rp-actions">
             <button type="submit" className="primary-button" disabled={loading}>{loading ? 'جارٍ إنشاء التقرير…' : 'تحديث'}</button>
@@ -220,6 +223,16 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
         <button type="button" className="rp-chip" aria-pressed={selected.length === allKeys.length} onClick={() => setSelected(selected.length === allKeys.length ? [] : allKeys)}><Tick />الكل</button>
         {allKeys.map((key) => <button key={key} type="button" className="rp-chip" aria-pressed={selected.includes(key)} onClick={() => toggle(key)}><Tick />{keyLabel(key)}</button>)}
       </div>
+      <div className="rp-parts" role="group" aria-labelledby="rp-parts-title">
+        <p id="rp-parts-title" className="rp-parts-title">التقارير المعروضة <small>{sections.length} من {allSections.length}</small></p>
+        <div className="rp-scope">
+          <button type="button" className="rp-chip" aria-pressed={sections.length === allSections.length} onClick={() => setSections(sections.length === allSections.length ? [] : allSections)}><Tick />الكل</button>
+        </div>
+        {GROUPS.map((group) => <div key={group} className="rp-parts-group" role="group" aria-label={group}>
+          <span>{group}</span>
+          <div className="rp-scope">{SECTIONS.filter((section) => section.group === group).map(({ key, label }) => <button key={key} type="button" className="rp-chip" aria-pressed={sections.includes(key)} onClick={() => toggleSection(key)}><Tick />{label}</button>)}</div>
+        </div>)}
+      </div>
       <div className="rp-when">
         <div className="rp-scope" role="group" aria-label="المدة">
           {RANGE_PRESETS.map((length) => <button key={length} type="button" className="rp-chip" aria-pressed={from === daysBefore(today, length - 1) && to === today} onClick={() => { setFrom(daysBefore(today, length - 1)); setTo(today) }}><Tick />آخر {length} يومًا</button>)}
@@ -227,14 +240,14 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
         <label>من تاريخ<input type="date" value={from} max={to || today} onChange={(event) => setFrom(event.target.value)} /></label>
         <label>إلى تاريخ<input type="date" value={to} min={from} max={today} onChange={(event) => setTo(event.target.value)} /></label>
         <div className="rp-actions">
-          <button type="submit" className="primary-button" disabled={Boolean(rangeProblem) || !selected.length || loading}>{loading ? 'جارٍ إنشاء التقرير…' : 'عرض التقرير'}</button>
+          <button type="submit" className="primary-button" disabled={Boolean(rangeProblem) || !selected.length || !sections.length || loading}>{loading ? 'جارٍ إنشاء التقرير…' : 'عرض التقرير'}</button>
           <button type="button" className="secondary-button" disabled={!report || loading || Boolean(pdfBusy) || !sections.length} onClick={() => print(null)}>{pdfBusy === 'all' ? 'جارٍ التحضير…' : 'طباعة / PDF'}</button>
           {abxButton}
         </div>
       </div>
       </>}
       {!selected.length && <p className="reports-controls-hint" role="status">اختر طابقًا أو ردهة واحدة على الأقل.</p>}
-      {report && !sections.length && <p className="reports-controls-hint" role="status">افتح قسمًا واحدًا على الأقل لطباعته.</p>}
+      {!sections.length && <p className="reports-controls-hint" role="status">اختر تقريرًا واحدًا على الأقل من «التقارير المعروضة».</p>}
       {rangeProblem && <p className="reports-controls-hint" role="status">{rangeProblem}</p>}
       {abxNote && <p className="reports-controls-hint" role="status">{abxNote}</p>}
     </form>
@@ -246,14 +259,14 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
       <div className="dashboard-skeleton report-skeleton" aria-hidden="true">{Array.from({ length: 6 }, (_, i) => <span key={i} className="skeleton-row" />)}</div>
     ) : !report ? (
       <div className="report-start">
-        <strong>اختر الطابق والمدة ثم اضغط «عرض التقرير»</strong>
-        <span>تظهر الأرقام الرئيسية أولًا، وبقية الأقسام مغلقة — افتح ما تحتاجه واطبع المفتوح. يشمل التقرير: عدد المرضى والدخول والخروج، مدة البقاء، استهلاك كل دواء مقارنةً بالمدة السابقة، ومتابعة المضادات الحيوية.</span>
+        <strong>اختر الطابق والمدة والتقارير ثم اضغط «عرض التقرير»</strong>
+        <span>تظهر التقارير التي علّمتها في «التقارير المعروضة» فقط، ويُحفظ اختيارك على هذا الجهاز للمرة القادمة. يشمل التقرير: عدد المرضى والدخول والخروج، مدة البقاء، استهلاك كل دواء مقارنةً بالمدة السابقة، ومتابعة المضادات الحيوية.</span>
       </div>
-    ) : <ReportDocument ref={articleRef} report={report} stale={loading} sections={sections} onToggleSection={toggleSection} onSetSections={setSections} printing={pdfBusy} onPrint={print} />}
+    ) : <ReportDocument ref={articleRef} report={report} stale={loading} sections={sections} printing={pdfBusy} onPrint={print} />}
   </section></main>
 }
 
-function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSections, printing, onPrint }) {
+function ReportDocument({ ref, report, stale, sections, printing, onPrint }) {
   const antibiotics = report.antibiotics
   // What each part says before it is opened: a count (amber when something needs a look) or a headline figure.
   const count = (n, unit) => ({ text: n ? `${n} ${unit}` : 'لا يوجد', attention: n > 0 })
@@ -275,7 +288,8 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
     antibioticWards: { text: `${antibiotics?.byWard.length ?? 0} ردهة` },
     reserve: count(antibiotics?.reserve.length, 'مريض'),
   }
-  const part = (key) => ({ printKey: key, onPrint, printing, disabled: stale || Boolean(printing), open: sections.includes(key), onToggle: onToggleSection, summary: summaries[key] })
+  const groupShown = (group) => SECTIONS.some((section) => section.group === group && sections.includes(section.key))
+  const part = (key) => ({ printKey: key, onPrint, printing, disabled: stale || Boolean(printing), shown: sections.includes(key), summary: summaries[key] })
   // The widest bar in each table that draws one.
   const maxOf = (rows, pick) => Math.max(0, ...rows.map((row) => pick(row) ?? 0))
   const wardMax = antibiotics ? maxOf(antibiotics.byWard, (row) => row.dddPer100) : 0
@@ -306,12 +320,7 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
         <p className="report-doc-stamp">أُنشئ {generatedAt}</p>
       </header>
 
-      <div className="rp-toolbar">
-        <span role="status">{sections.length ? `${sections.length} من ${allSections.length} أقسام مفتوحة` : 'كل الأقسام مغلقة'}</span>
-        <button type="button" className="text-button" onClick={() => onSetSections(allSections)} disabled={sections.length === allSections.length}>فتح الكل</button>
-        <button type="button" className="text-button" onClick={() => onSetSections([])} disabled={!sections.length}>إغلاق الكل</button>
-      </div>
-      <p className="rp-group">السكان والإقامة</p>
+      {groupShown('السكان والإقامة') && <p className="rp-group">السكان والإقامة</p>}
       <Section {...part('figures')} flat title="الأرقام الرئيسية"><dl className="report-figures">
         <div><dt>أيام المرضى</dt><dd>{summary.patientDays}</dd><Delta now={summary.patientDays} before={summary.previousPatientDays} /></div>
         <div><dt>مرضى فعليون (غير مكرر)</dt><dd>{summary.distinctPatients}</dd><Delta now={summary.distinctPatients} before={summary.previousDistinctPatients} /></div>
@@ -384,7 +393,7 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
         })()}
       </Section>
 
-      <p className="rp-group">الاستهلاك</p>
+      {groupShown('الاستهلاك') && <p className="rp-group">الاستهلاك</p>}
       <Section {...part('trend')} title="اتجاه استهلاك دواء" note="الكمية الأسبوعية في الجارت للدواء المختار، تبدأ الأسابيع من أول يوم في المدة.">
         <label className="report-trend-pick">الدواء
           <select value={trendDrug} onChange={(event) => setTrendDrug(event.target.value)}>
@@ -418,7 +427,7 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
         )}
       </Section>
 
-      <p className="rp-group">المضادات الحيوية</p>
+      {groupShown('المضادات الحيوية') && <p className="rp-group">المضادات الحيوية</p>}
       {report.antibiotics && <Section {...part('ddd')} title="استهلاك المضادات الحيوية — DDD لكل 100 يوم مريض" note="الجرعة اليومية المحددة (DDD) حسب منظمة الصحة العالمية، وتصنيف AWaRe (Access / Watch / Reserve) لعام 2023. مضادات الفطريات غير مصنّفة في AWaRe. الكمية هنا هي المصروف فعلاً: جارت الخميس يُحسب مرتين لأن الجمعة بلا جارت (إلا الأدوية «لا تُضاعف يوم الخميس»).">
         {!report.antibiotics.lines.length && !report.antibiotics.notCounted.length ? <Empty>لا توجد مضادات حيوية مسجّلة في هذه المدة.</Empty> : <>
           <dl className="report-figures">
