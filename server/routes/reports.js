@@ -7,7 +7,7 @@ import { memoizeByKey } from '../cache.js'
 import { foldName } from '../name-fold.js'
 import { MAX_BRIDGE_DAYS } from '../dashboard-bridge.js'
 import { LOOKBACK_DAYS } from '../meropenem.js'
-import { ALLOWED_FLOORS, FLOOR_WARDS, SPECIAL_WARDS, SUPPLY_MATCH, SUPPLY_EXCEPT, isIsoDate } from '../validation.js'
+import { ALLOWED_FLOORS, FLOOR_WARDS, SPECIAL_WARDS, SUPPLY_MATCH, SUPPLY_EXCEPT, isIsoDate, cleanText } from '../validation.js'
 
 const router = express.Router()
 
@@ -620,6 +620,60 @@ router.get('/reports', requireManager, async (request, response) => {
   const scope = resolveScope(String(request.query.scope || 'all'))
   if (!scope) return response.status(400).json({ message: 'الطابق أو الردهة غير معروفة' })
   response.json(await reportCache.get(`${from}|${to}|${[...scope.value].sort().join(',')}`, from, to, scope))
+})
+
+// «مرضى دواء»: who got a medicine (name or Arabic name contains `q`) in the range — one row per patient
+// (ID when typed, else the normalised name) and medicine name, main and extra charts both. Quantities are
+// as charted: Thursday's chart already holds Friday's doses, so no Friday bridging here.
+const DRUG_PATIENTS_CAP = 500
+router.get('/reports/drug-patients', requireManager, async (request, response) => {
+  const { from, to } = request.query
+  if (!isIsoDate(from) || !isIsoDate(to)) return response.status(400).json({ message: 'التاريخ مطلوب' })
+  if (from > to) return response.status(400).json({ message: 'تاريخ البداية بعد تاريخ النهاية' })
+  if (toDay(to) - toDay(from) + 1 > MAX_REPORT_DAYS) return response.status(400).json({ message: `المدة القصوى ${MAX_REPORT_DAYS} يومًا` })
+  const scope = resolveScope(String(request.query.scope || 'all'))
+  if (!scope) return response.status(400).json({ message: 'الطابق أو الردهة غير معروفة' })
+  const q = cleanText(request.query.q, 60).trim()
+  if (q.length < 2) return response.status(400).json({ message: 'اكتب حرفين على الأقل من اسم الدواء' })
+  const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`
+  // One patient = the main report's patientKeyOf: the row's ID, else the latest ID the same name carries on
+  // the same ward in the range (name typed on day 1, ID added on day 2), else the name.
+  const ID_SQL = "COALESCE(NULLIF(cp.patient_id, ''), ids.patient_id, '')"
+  const { rows } = await query(
+    `WITH ids AS (
+       SELECT DISTINCT ON (dc.ward_id, ${PATIENT_SQL}) dc.ward_id, ${PATIENT_SQL} AS name, cp.patient_id
+       FROM chart_patients cp JOIN daily_charts dc ON dc.id = cp.chart_id
+       WHERE cp.patient_id <> '' AND ${PATIENT_SQL} <> '' AND dc.chart_date BETWEEN $1::date AND $2::date
+       ORDER BY dc.ward_id, ${PATIENT_SQL}, dc.chart_date DESC
+     )
+     SELECT COALESCE(NULLIF(${ID_SQL}, ''), ${PATIENT_SQL}) AS key, COALESCE(m.name, cc.custom_name) AS medicine,
+            COALESCE((array_agg(${PATIENT_SQL} ORDER BY dc.chart_date DESC) FILTER (WHERE ${PATIENT_SQL} <> ''))[1], '') AS patient,
+            (array_agg(${ID_SQL} ORDER BY dc.chart_date DESC))[1] AS patient_id,
+            jsonb_agg(DISTINCT jsonb_build_object('floor', w.floor_number, 'ward', w.name)) AS wards,
+            MIN(dc.chart_date)::text AS first, MAX(dc.chart_date)::text AS last,
+            COUNT(DISTINCT dc.chart_date)::int AS days, SUM(cq.quantity)::int AS quantity
+     FROM chart_quantities cq
+     JOIN chart_patients cp ON cp.chart_id = cq.chart_id AND cp.row_number = cq.row_number
+     JOIN chart_columns cc ON cc.chart_id = cq.chart_id AND cc.column_number = cq.column_number
+     JOIN daily_charts dc ON dc.id = cq.chart_id
+     JOIN wards w ON w.id = dc.ward_id
+     LEFT JOIN medicines m ON m.id = cc.medicine_id
+     LEFT JOIN ids ON cp.patient_id = '' AND ids.ward_id = dc.ward_id AND ids.name = ${PATIENT_SQL}
+     WHERE cq.quantity > 0 AND (${PATIENT_SQL} <> '' OR cp.patient_id <> '')
+       AND dc.chart_date BETWEEN $1::date AND $2::date AND ${scope.sql}
+       AND (COALESCE(m.name, cc.custom_name) ILIKE $4 OR m.arabic_name ILIKE $4)
+     GROUP BY 1, 2
+     ORDER BY 2, 7 DESC, 3
+     LIMIT ${DRUG_PATIENTS_CAP + 1}`,
+    [from, to, scope.value, pattern],
+  )
+  const truncated = rows.length > DRUG_PATIENTS_CAP
+  const patients = rows.slice(0, DRUG_PATIENTS_CAP).map((row) => ({
+    patient: row.patient, patientId: row.patient_id, medicine: row.medicine,
+    wards: row.wards.sort((a, b) => (a.floor ?? 99) - (b.floor ?? 99) || a.ward.localeCompare(b.ward, 'ar')),
+    first: row.first, last: row.last, days: row.days, quantity: row.quantity,
+  })).sort((a, b) => a.medicine.localeCompare(b.medicine) || b.last.localeCompare(a.last) || a.patient.localeCompare(b.patient, 'ar'))
+  response.json({ q, range: { from, to }, medicines: [...new Set(patients.map((row) => row.medicine))].sort(), patients, truncated })
 })
 
 export default router

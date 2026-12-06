@@ -95,6 +95,7 @@ const paginate = (article, root, only, title) => {
       }
     }
     for (const child of section.children) {
+      if (child.matches('.report-print-skip')) continue // paperCopy only strips skipped nodes inside a block
       // A title and note are checked together with the first block after them.
       if (child.matches(LEAD) && leadOnly()) { shell.append(paperCopy(child)); continue }
       if (child.matches('.table-frame')) { placeTable(child); continue }
