@@ -2681,6 +2681,7 @@ fieldset.day-lock:disabled :is(input, select, textarea, button), .pill-room inpu
 .report-drug-search { flex-wrap: wrap; }
 .report-drug-search label { display: flex; gap: 0.5rem; align-items: center; flex: 1 1 14rem; min-width: 0; }
 .report-drug-search input { flex: 1; min-width: 0; }
+.rp-bar.is-static { position: static; } /* «مرضى دواء»: the full bar never folds, so it must not pin over the table */
 .report-bar-cell { width: 40%; }
 .usage-subhead { margin: 28px 0 4px; font-size: var(--text-lg, 1.1rem); }
 .aware-bar { margin: 12px 0; }

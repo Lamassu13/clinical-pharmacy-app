@@ -34,7 +34,6 @@ const SECTIONS = [
   { key: 'readmissions', label: 'المرضى العائدون' },
   { key: 'sameIds', label: 'أرقام الطبلة المكررة' },
   { key: 'trend', label: 'اتجاه استهلاك دواء' },
-  { key: 'drugPatients', label: 'مرضى دواء' },
   { key: 'consumption', label: 'استهلاك الأدوية' },
   { key: 'ddd', label: 'استهلاك المضادات (DDD)' },
   { key: 'dot', label: 'أيام العلاج بالمضادات (DOT)' },
@@ -250,42 +249,20 @@ export default function ReportsScreen({ adminHeader, isExpired }) {
         <strong>اختر الطابق والمدة ثم اضغط «عرض التقرير»</strong>
         <span>تظهر الأرقام الرئيسية أولًا، وبقية الأقسام مغلقة — افتح ما تحتاجه واطبع المفتوح. يشمل التقرير: عدد المرضى والدخول والخروج، مدة البقاء، استهلاك كل دواء مقارنةً بالمدة السابقة، ومتابعة المضادات الحيوية.</span>
       </div>
-    ) : <ReportDocument ref={articleRef} report={report} stale={loading} sections={sections} onToggleSection={toggleSection} onSetSections={setSections} printing={pdfBusy} onPrint={print} isExpired={isExpired} />}
+    ) : <ReportDocument ref={articleRef} report={report} stale={loading} sections={sections} onToggleSection={toggleSection} onSetSections={setSections} printing={pdfBusy} onPrint={print} />}
   </section></main>
 }
 
-function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSections, printing, onPrint, isExpired }) {
+function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSections, printing, onPrint }) {
   const antibiotics = report.antibiotics
   // What each part says before it is opened: a count (amber when something needs a look) or a headline figure.
   const count = (n, unit) => ({ text: n ? `${n} ${unit}` : 'لا يوجد', attention: n > 0 })
   const total = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0)
-  // «مرضى دواء»: one search at a time, tied to the report it was run for (a new report drops the result).
-  const [drugQuery, setDrugQuery] = useState('')
-  const [drugBusy, setDrugBusy] = useState(false)
-  const [drugFound, setDrugFound] = useState(null) // { report, data } or { report, error }
-  const drug = drugFound?.report === report ? drugFound : null
-  const searchDrug = async (event) => {
-    event.preventDefault()
-    const q = drugQuery.trim()
-    if (q.length < 2 || drugBusy) return
-    setDrugBusy(true)
-    try {
-      const params = new URLSearchParams({ q, from: report.range.from, to: report.range.to, scope: report.scope })
-      const response = await fetch(`${apiUrl}/reports/drug-patients?${params}`, { credentials: 'include' })
-      if (isExpired(response)) return
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.message)
-      setDrugFound({ report, data })
-    } catch (caught) {
-      setDrugFound({ report, error: failureText(caught, 'تعذّر البحث — تحقّق من الاتصال وحاول مرة أخرى.') })
-    } finally { setDrugBusy(false) }
-  }
   const summaries = {
     longStays: count(report.longStays.length, 'مريض'),
     stays: { text: `${total(report.stayRows, 'stays')} إقامة` },
     readmissions: count(report.readmissions.length, 'مريض'),
     sameIds: count(report.sameIds.length, 'رقم'),
-    drugPatients: drug?.data && { text: `${new Set(drug.data.patients.map((row) => row.patientId || row.patient)).size}${drug.data.truncated ? "+" : ""} مريض` },
     consumption: { text: `${report.consumption.length} دواء` },
     ddd: { text: `${orDash(antibiotics?.dddPer100)} DDD/100` },
     dot: { text: `${orDash(antibiotics?.dot?.per1000)} DOT/1000` },
@@ -425,31 +402,6 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
             </tr>)}</tbody>
           </table></div>
         )}
-      </Section>
-
-      <Section {...part('drugPatients')} title="مرضى دواء" note="اكتب جزءًا من اسم الدواء لترى من صُرف له في مدة التقرير وردهاته. الكميات كما في الجارت: جارت الخميس يشمل الجمعة.">
-        <form className="report-trend-pick report-drug-search report-print-skip" onSubmit={searchDrug}>
-          <label>الدواء
-            <input type="search" dir="auto" list="report-drug-names" value={drugQuery} maxLength={60} autoComplete="off" onChange={(event) => setDrugQuery(event.target.value)} />
-          </label>
-          <datalist id="report-drug-names">{report.consumption.filter((line) => line.quantity > 0).map((line) => <option key={line.name} value={line.name} />)}</datalist>
-          <button type="submit" className="secondary-button" disabled={drugBusy || drugQuery.trim().length < 2}>{drugBusy ? 'جارٍ البحث…' : 'بحث'}</button>
-        </form>
-        {drug?.error && <p className="form-error" role="alert">{drug.error}</p>}
-        {drug?.data && (drug.data.patients.length === 0 ? <Empty>لم يُصرف هذا الدواء لأي مريض في هذه المدة.</Empty> : <>
-          {drug.data.truncated && <p className="report-note">عدد النتائج كبير — أُظهر أول {drug.data.patients.length} فقط. ضيّق اسم الدواء أو المدة.</p>}
-          <div className="table-frame"><table className="requests-table report-table">
-            <thead><tr><th>المريض</th><th>الدواء</th><th>الكمية</th><th>الردهة</th><th>من — إلى</th><th className="rp-hide-narrow">الأيام</th></tr></thead>
-            <tbody>{drug.data.patients.map((row) => <tr key={`${row.patientId || row.patient}|${row.medicine}`}>
-              <td>{row.patient}{row.patientId && <span className="report-patient-id"> · {row.patientId}</span>}</td>
-              <td lang="en" dir="ltr">{row.medicine}</td>
-              <td className="num">{row.quantity}</td>
-              <td>{row.wards.map((ward) => wardName(ward, scopedToFloor)).join('، ')}</td>
-              <td>{row.first === row.last ? formatDate(row.first) : `${formatDate(row.first)} — ${formatDate(row.last)}`}</td>
-              <td className="num rp-hide-narrow">{row.days}</td>
-            </tr>)}</tbody>
-          </table></div>
-        </>)}
       </Section>
 
       <Section {...part('consumption')} title="استهلاك الأدوية" note="مجموع الكميات في الجارت (الرئيسي والإضافي) لكل دواء، مقارنةً بالمدة السابقة بنفس الطول.">
@@ -596,4 +548,129 @@ function ReportDocument({ ref, report, stale, sections, onToggleSection, onSetSe
       </Section>
     </article>
   )
+}
+
+// «مرضى دواء» — its own screen from the admin menu: type part of a drug's name, pick the floors and the
+// dates, and see every patient it was charted for (GET /reports/drug-patients). On demand only, like the
+// report; prints through the same A4 PDF route. `medicines`: the catalogue's names, as suggestions.
+export function DrugPatientsScreen({ adminHeader, isExpired, medicines = [] }) {
+  const today = isoDate(new Date())
+  const [selected, setSelected] = useState(allKeys)
+  const scope = selected.length === allKeys.length ? 'all' : allKeys.filter((key) => selected.includes(key)).join(',')
+  const toggle = toggleIn(setSelected)
+  const [q, setQ] = useState('')
+  const [from, setFrom] = useState(() => daysBefore(today, 29))
+  const [to, setTo] = useState(today)
+  const [found, setFound] = useState(null) // { q, from, to, scope, ...response } — what was searched, not the edited inputs
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const articleRef = useRef(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+
+  const days = from && to ? Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1 : 0
+  const problem = !from || !to ? 'اختر تاريخ البداية والنهاية.'
+    : days < 1 ? 'تاريخ البداية بعد تاريخ النهاية.'
+    : days > MAX_DAYS ? `المدة القصوى ${MAX_DAYS} يومًا — المدة المختارة ${days} يومًا.`
+    : !selected.length ? 'اختر طابقًا أو ردهة واحدة على الأقل.'
+    : ''
+
+  const search = async (event) => {
+    event.preventDefault()
+    const term = q.trim()
+    if (term.length < 2 || problem || loading) return
+    setLoading(true); setError('')
+    try {
+      const response = await fetch(`${apiUrl}/reports/drug-patients?${new URLSearchParams({ q: term, from, to, scope })}`, { credentials: 'include' })
+      if (isExpired(response)) return
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message)
+      setFound({ ...result, from, to, scope })
+    } catch (caught) {
+      setFound(null) // the old table would read as this search's result
+      setError(failureText(caught, 'تعذّر البحث — تحقّق من الاتصال وحاول مرة أخرى.'))
+    } finally { setLoading(false) }
+  }
+
+  const title = found && `مرضى دواء «${found.q}» · ${scopeLabel(found.scope)}`
+  const print = async () => {
+    if (!found || pdfBusy || !articleRef.current) return
+    setPdfBusy(true); setError('')
+    try {
+      await exportReportPdf(articleRef.current, { title: `${title} · ${formatDate(found.from)} – ${formatDate(found.to)}`, name: `${title} ${found.from} – ${found.to}` })
+    } catch {
+      setError('تعذّر إنشاء ملف PDF — حاول مرة أخرى.')
+    } finally { setPdfBusy(false) }
+  }
+  const scopedToFloor = found && found.scope !== 'all' && !found.scope.includes(',')
+  const patientCount = found ? new Set(found.patients.map((row) => row.patientId || row.patient)).size : 0
+
+  return <main className="app-shell reports-shell">{adminHeader}<section className="dashboard reports-page">
+    <div className="section-heading"><div><h1>مرضى دواء</h1></div></div>
+
+    <form className="rp-bar is-static" onSubmit={search}>
+      <div className="report-trend-pick report-drug-search">
+        <label>الدواء
+          <input type="search" dir="auto" list="drug-patients-names" value={q} maxLength={60} autoComplete="off" placeholder="جزء من اسم الدواء" onChange={(event) => setQ(event.target.value)} />
+        </label>
+        <datalist id="drug-patients-names">{medicines.map((name) => <option key={name} value={name} />)}</datalist>
+      </div>
+      <div className="rp-scope" role="group" aria-label="الطوابق والردهات">
+        <button type="button" className="rp-chip" aria-pressed={selected.length === allKeys.length} onClick={() => setSelected(selected.length === allKeys.length ? [] : allKeys)}><Tick />الكل</button>
+        {allKeys.map((key) => <button key={key} type="button" className="rp-chip" aria-pressed={selected.includes(key)} onClick={() => toggle(key)}><Tick />{keyLabel(key)}</button>)}
+      </div>
+      <div className="rp-when">
+        <div className="rp-scope" role="group" aria-label="المدة">
+          {RANGE_PRESETS.map((length) => <button key={length} type="button" className="rp-chip" aria-pressed={from === daysBefore(today, length - 1) && to === today} onClick={() => { setFrom(daysBefore(today, length - 1)); setTo(today) }}><Tick />آخر {length} يومًا</button>)}
+        </div>
+        <label>من تاريخ<input type="date" value={from} max={to || today} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>إلى تاريخ<input type="date" value={to} min={from} max={today} onChange={(event) => setTo(event.target.value)} /></label>
+        <div className="rp-actions">
+          <button type="submit" className="primary-button" disabled={loading || Boolean(problem) || q.trim().length < 2}>{loading ? 'جارٍ البحث…' : 'بحث'}</button>
+          <button type="button" className="secondary-button" disabled={!found?.patients.length || loading || pdfBusy} onClick={print}>{pdfBusy ? 'جارٍ التحضير…' : 'طباعة / PDF'}</button>
+        </div>
+      </div>
+      {problem && <p className="reports-controls-hint" role="status">{problem}</p>}
+    </form>
+
+    {error && <p className="form-error" role="alert">{error}</p>}
+
+    {!found ? (
+      <div className="report-start">
+        <strong>اكتب اسم الدواء واختر الطوابق والمدة ثم اضغط «بحث»</strong>
+        <span>تظهر كل المرضى الذين صُرف لهم الدواء في الجارت خلال المدة: ردهتهم، أول وآخر يوم، عدد الأيام ومجموع الكمية. يكفي جزء من الاسم (مثل «mero»)، بالإنجليزية أو بالعربية.</span>
+      </div>
+    ) : (
+      <article ref={articleRef} className={loading ? 'report-doc is-stale' : 'report-doc'} aria-busy={loading || undefined}>
+        <header className="report-doc-head">
+          <img className="hospital-logo" width="52" height="52" src={hospitalLogo} alt="" />
+          <div>
+            <p className="report-doc-org">مستشفى بغداد التعليمي — وحدة الصيدلة السريرية</p>
+            <h2 className="report-doc-title">{title}</h2>
+            <p className="report-doc-range">من {formatDate(found.from)} إلى {formatDate(found.to)} ({Math.round((Date.parse(found.to) - Date.parse(found.from)) / DAY_MS) + 1} يومًا)</p>
+          </div>
+        </header>
+        <section className="report-section" data-section="drugPatients">
+          <div className="report-section-head">
+            <h2>المرضى</h2>
+            <span className="rp-summary">{patientCount}{found.truncated ? '+' : ''} مريض</span>
+          </div>
+          <p className="report-note">الكميات كما في الجارت (الرئيسي والإضافي): جارت الخميس يشمل الجمعة.</p>
+          {found.truncated && <p className="report-note">عدد النتائج كبير — أُظهر أول {found.patients.length} فقط. ضيّق اسم الدواء أو المدة.</p>}
+          {found.patients.length === 0 ? <Empty>لم يُصرف هذا الدواء لأي مريض في هذه المدة.</Empty> : (
+            <div className="table-frame"><table className="requests-table report-table">
+              <thead><tr><th>المريض</th><th>الدواء</th><th>الكمية</th><th>الردهة</th><th>من — إلى</th><th className="rp-hide-narrow">الأيام</th></tr></thead>
+              <tbody>{found.patients.map((row) => <tr key={`${row.patientId || row.patient}|${row.medicine}`}>
+                <td>{row.patient}{row.patientId && <span className="report-patient-id"> · {row.patientId}</span>}</td>
+                <td lang="en" dir="ltr">{row.medicine}</td>
+                <td className="num">{row.quantity}</td>
+                <td>{row.wards.map((ward) => wardName(ward, scopedToFloor)).join('، ')}</td>
+                <td>{row.first === row.last ? formatDate(row.first) : `${formatDate(row.first)} — ${formatDate(row.last)}`}</td>
+                <td className="num rp-hide-narrow">{row.days}</td>
+              </tr>)}</tbody>
+            </table></div>
+          )}
+        </section>
+      </article>
+    )}
+  </section></main>
 }
