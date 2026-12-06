@@ -603,6 +603,11 @@ export function DrugPatientsScreen({ adminHeader, isExpired, medicines = [] }) {
   }
   const scopedToFloor = found && found.scope !== 'all' && !found.scope.includes(',')
   const patientCount = found ? new Set(found.patients.map((row) => row.patientId || row.patient)).size : 0
+  // «المجموع»: per medicine name (strengths are not added together), and the grand total only when several names matched.
+  const totals = new Map()
+  found?.patients.forEach((row) => totals.set(row.medicine, (totals.get(row.medicine) || 0) + row.quantity))
+  const totalRows = [...totals].map(([medicine, quantity]) => ({ label: 'المجموع', medicine, quantity }))
+  if (totalRows.length > 1) totalRows.push({ label: 'المجموع الكلي', medicine: '', quantity: totalRows.reduce((sum, row) => sum + row.quantity, 0) })
 
   return <main className="app-shell reports-shell">{adminHeader}<section className="dashboard reports-page">
     <div className="section-heading"><div><h1>مرضى دواء</h1></div></div>
@@ -666,6 +671,13 @@ export function DrugPatientsScreen({ adminHeader, isExpired, medicines = [] }) {
                 <td>{row.wards.map((ward) => wardName(ward, scopedToFloor)).join('، ')}</td>
                 <td>{row.first === row.last ? formatDate(row.first) : `${formatDate(row.first)} — ${formatDate(row.last)}`}</td>
                 <td className="num rp-hide-narrow">{row.days}</td>
+              </tr>)}
+              {/* In the body, not a <tfoot>: the PDF pager copies body rows only. */}
+              {totalRows.map((row) => <tr key={`total|${row.medicine}`} className="rp-total-row">
+                <th scope="row">{row.label}{found.truncated ? ' (للنتائج المعروضة)' : ''}</th>
+                <td lang="en" dir="ltr">{row.medicine}</td>
+                <td className="num">{row.quantity}</td>
+                <td colSpan={2} /><td className="rp-hide-narrow" />
               </tr>)}</tbody>
             </table></div>
           )}
