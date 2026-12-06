@@ -13,6 +13,7 @@ const ADMIN_GROUPS = [
   { id: 'overview', label: 'نظرة عامة', sections: [
     { view: 'dashboard', label: 'لوحة التحكم' },
     { view: 'reports', label: 'التقارير' },
+    { view: 'drugPatients', label: 'مرضى دواء' },
     { view: 'wardPositions', label: 'مواقف القسم' },
     { view: 'forms', label: 'متابعة الاستمارات' },
   ] },

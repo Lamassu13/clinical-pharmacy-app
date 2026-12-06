@@ -14,7 +14,7 @@ import AdminUsersScreen from './screens/AdminUsersScreen.jsx'
 import AdminMedicinesScreen from './screens/AdminMedicinesScreen.jsx'
 import AdminFloorsScreen from './screens/AdminFloorsScreen.jsx'
 import ProfileScreen from './screens/ProfileScreen.jsx'
-import ReportsScreen from './screens/ReportsScreen.jsx'
+import ReportsScreen, { DrugPatientsScreen } from './screens/ReportsScreen.jsx'
 import WardPositionsScreen from './screens/WardPositionsScreen.jsx'
 import AdminUsageScreen from './screens/AdminUsageScreen.jsx'
 import AdminFormsScreen from './screens/AdminFormsScreen.jsx'
@@ -1497,6 +1497,7 @@ function App() {
     else if (adminView === 'users') screen = 'جميع المستخدمين'
     else if (adminView === 'medicines') screen = 'إدارة الأدوية'
     else if (adminView === 'reports') screen = 'التقارير'
+    else if (adminView === 'drugPatients') screen = 'مرضى دواء'
     else if (adminView === 'wardPositions') screen = 'مواقف القسم'
     else if (adminView === 'albuminFollowUp') screen = 'متابعة الالبومين'
     else if (adminView === 'usage') screen = 'استخدام المستخدمين'
@@ -2456,6 +2457,7 @@ function App() {
 
   if (adminView === 'albuminFollowUp' && floor) return <AlbuminFollowUpScreen adminHeader={appHeader} isExpired={isExpired} floor={floor.number} onBack={() => setAdminView(null)} />
   if (adminView === 'reports' && isManager) return <ReportsScreen adminHeader={appHeader} isExpired={isExpired} />
+  if (adminView === 'drugPatients' && isManager) return <DrugPatientsScreen adminHeader={appHeader} isExpired={isExpired} medicines={medicines} />
   if (adminView === 'wardPositions' && isManager) return <WardPositionsScreen adminHeader={appHeader} isExpired={isExpired} />
   if (adminView === 'usage' && isManager) return <AdminUsageScreen adminHeader={appHeader} isExpired={isExpired} />
   // «فتح» on a form: that ward's form screen of that kind, on the form's day.
