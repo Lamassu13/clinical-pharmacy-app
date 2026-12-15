@@ -99,7 +99,7 @@ test('GET /api/order: Thursday adds a doubled quantity alongside the normal one;
   assert.equal(res.status, 200)
   assert.equal(res.body.order.isThursday, true)
   assert.deepEqual(res.body.order.items, [
-    { name: 'Amoxicillin Cap', quantity: 13, quantityWords: 'ثلاثة عشر', doubledQuantity: 26, doubledQuantityWords: 'ستة وعشرون' },
+    { name: 'Amoxicillin Cap', quantity: 13, quantityWords: 'ثلاثة عشر', doubled: true, doubledQuantity: 26, doubledQuantityWords: 'ستة وعشرون' },
   ])
 
   const wednesday = await client.get(`/api/order?floor=${FLOOR}&ward=${encodeURIComponent(WARD)}&date=${DATE}`)
@@ -147,6 +147,7 @@ test('GET /api/order: on Thursday a medicine ticked «لا يُضاعف يوم �
   assert.deepEqual([byName.Heparin.quantity, byName.Heparin.doubledQuantity], [4, 4])
   assert.equal(byName.Heparin.doubledQuantityWords, numberToArabicWords(4))
   assert.deepEqual([byName['Aspirin 100mg Tab'].quantity, byName['Aspirin 100mg Tab'].doubledQuantity], [3, 6])
+  assert.deepEqual([byName.Heparin.doubled, byName['Aspirin 100mg Tab'].doubled], [false, true])
 })
 
 test('GET /api/meropenem-order: Meronem lines from the MAIN chart only, with dose text and vial count', async () => {

@@ -845,7 +845,8 @@ router.get('/order', requireAuth, async (request, response) => {
         quantity: row.quantity,
         quantityWords: numberToArabicWords(row.quantity),
         // A medicine ticked «لا يُضاعف يوم الخميس» repeats its normal quantity.
-        ...(isThursday ? { doubledQuantity: row.quantity * (row.no_double ? 1 : 2), doubledQuantityWords: numberToArabicWords(row.quantity * (row.no_double ? 1 : 2)) } : {}),
+        // `doubled`: the screen shades the doubled cells of these lines so they stand apart from the ones that repeat.
+        ...(isThursday ? { doubled: !row.no_double, doubledQuantity: row.quantity * (row.no_double ? 1 : 2), doubledQuantityWords: numberToArabicWords(row.quantity * (row.no_double ? 1 : 2)) } : {}),
       })),
     },
   })

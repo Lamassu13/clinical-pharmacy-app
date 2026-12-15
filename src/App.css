@@ -1270,6 +1270,10 @@ body[data-step-dir="prev"] .app-shell > section:not(.chart-page) { animation: st
 /* The pills form's print rule (.pill-table td:first-child { height: 100px }) must not reach here. */
 @media print { .order-table.meropenem-order-table td:first-child { height: auto; } .order-table.meropenem-order-table th:first-child { width: 14mm; } }
 .order-table .order-qty { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Thursday: the doubled cells of a doubled line are shaded; a «لا يُضاعف» line stays plain. */
+.order-table td.order-doubled, .order-legend .order-doubled { background: var(--primary-tint); }
+.order-legend { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.order-legend .order-doubled { flex: 0 0 auto; width: 18px; height: 12px; border: 1px solid var(--border-strong); }
 /* «متابعة الميروبينيم»: three fixed columns, then one narrow column per day of the month. */
 .meropenem-page { width: min(100% - var(--space-6), 1400px); }
 .interactions-page { width: min(100% - var(--space-6), 1100px); }
@@ -2243,6 +2247,10 @@ fieldset.day-lock:disabled :is(input, select, textarea, button), .pill-room inpu
   .order-table { min-width: 0; width: 100%; }
   .order-table th, .order-table td { border-color: #000; color: #000; font-size: 12px; }
   .order-table thead th { background: #fff; }
+  /* A grey a black-and-white printer still shows; browsers drop backgrounds in print unless told. */
+  .order-table td.order-doubled, .order-legend .order-doubled { background: #d9d9d9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .order-legend { color: #000; font-size: 11px; }
+  .order-legend .order-doubled { border-color: #000; }
 }
 
 @media print {
