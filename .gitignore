@@ -52,3 +52,8 @@ scratchpad/
 
 # DDInter CSV downloads — CC BY-NC-SA data, imported into the database, never committed
 data/ddinter/
+
+# Local tool output: understand-anything graph, archify diagrams, local subagent definitions
+.ua/
+.archify/
+.claude/agents/
